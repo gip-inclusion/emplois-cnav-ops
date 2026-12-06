@@ -25,6 +25,7 @@ Thumbs.db
 !*secret*example*.yaml
 !externalsecret.yaml
 !clustersecretstore.yaml
+!secretstore.yaml
 
 # helm-secrets decrypted output
 *.dec

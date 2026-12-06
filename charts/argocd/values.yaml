@@ -149,6 +149,8 @@ argocdapps:
           # Created by hand at bootstrap, not by a chart
           - kind: Secret
             name: scaleway-registry
+          - kind: Secret
+            name: scaleway-credentials
       finalizers:
         - resources-finalizer.argocd.argoproj.io
       sourceRepos:
@@ -171,6 +173,8 @@ argocdapps:
           kind: Middleware
         - group: external-secrets.io
           kind: ExternalSecret
+        - group: external-secrets.io
+          kind: SecretStore
         - group: ""
           kind: Service
         - group: ""
