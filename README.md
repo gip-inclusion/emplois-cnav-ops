@@ -51,6 +51,11 @@ via **External Secrets Operator**.
 - `api-relay-django-<env>` : env vars Django sensibles (`SECRET_KEY`, `SECRET_KEY_FALLBACKS`).
 - `cockpit-kubernetes-logs-token` : token de push des logs vers Scaleway Cockpit (cf. section k8s-monitoring).
 
+Le `ClusterSecretStore` n'accepte que les ExternalSecrets des namespaces `argocd`, `authentik`, `k8s-monitoring` et
+`interops-*` (`secretStore.conditions` dans `charts/external-secrets/values.yaml`). Un autre namespace qui a besoin
+d'un secret doit y être ajouté. Cela ne sépare pas les environnements entre eux : les credentials du store lisent
+tout le projet Scaleway.
+
 Tous ces secrets sont générés/gérés dans le repo [infrastructure](https://github.com/gip-inclusion/infrastructure).
 
 ### Valeurs sensibles chiffrées via SOPS
