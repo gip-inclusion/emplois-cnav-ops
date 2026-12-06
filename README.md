@@ -427,6 +427,15 @@ Interface web d'administration permettant de configurer les échanges InterOPS.
   - Pentest : `admin.pentest.interops-a.inclusion.gouv.fr`
   - Production : `admin.production.interops-a.inclusion.gouv.fr`
 - **Volumes** : Config (RW), Logs (RW)
+- **Replicas** : 0 par défaut. L'interface ne sert qu'à charger la configuration InterOPS (conventions techniques,
+  clés) et elle écrit le volume lu par la passerelle : elle ne tourne que le temps d'une fenêtre d'administration.
+
+#### Fenêtre d'administration
+
+1. Ouvrir une PR qui ajoute `replicaCount: 1` dans `charts/ihm-web/values-<env>.yaml`. Une fois mergée, ArgoCD démarre
+   le pod.
+2. Faire les manipulations, dans l'interface ou avec `kubectl exec deploy/ihm-web`.
+3. Refermer la fenêtre avec une PR qui revert le commit (`git revert`) : ArgoCD supprime le pod.
 
 ### jetonv3
 
