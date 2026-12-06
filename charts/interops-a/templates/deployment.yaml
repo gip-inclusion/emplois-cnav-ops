@@ -23,6 +23,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "interops-a.serviceAccountName" . }}
+      # The application never calls the Kubernetes API
+      automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       # Send the gateway's calls to the CNAV hostname through the strongswan VM
