@@ -1,6 +1,9 @@
 # Default values for ihm-web
 
-replicaCount: 1
+# No pod outside of the administration windows: the interface only serves to load the InterOPS configuration
+# (technical conventions, keys) and it writes the volume read by the gateway
+# Set it to 1 in values-<environment>.yaml for the time of a window (cf. README)
+replicaCount: 0
 
 image:
   repository: rg.fr-par.scw.cloud/emplois-cnav-registry/sj-ihm-web
