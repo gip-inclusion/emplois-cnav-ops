@@ -13,16 +13,14 @@ secretStore:
   # Name of the secret containing Scaleway credentials (access-key and secret-key)
   # Created manually since ESO can't fetch these credentials (cf. README, section 2b)
   credentialsSecretName: scaleway-credentials
-  # Namespaces allowed to use the store (one matching entry is enough): the infrastructure namespaces that hold an
-  # ExternalSecret, by name, and every environment (interops-<environment>)
-  # This does not isolate the environments from each other: the credentials read the whole Scaleway project
+  # Namespaces allowed to use the store: the infrastructure namespaces that hold an ExternalSecret
+  # The environments have their own SecretStore (cf. interops-infra chart): the credentials of this one only read
+  # the infrastructure secrets
   conditions:
     - namespaces:
         - argocd
         - authentik
         - k8s-monitoring
-    - namespaceRegexes:
-        - ^interops-
 
 # External Secrets Operator configuration
 external-secrets:
