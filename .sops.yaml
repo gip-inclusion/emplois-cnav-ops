@@ -4,7 +4,7 @@
 # Encrypted files are named *.enc.yaml and consumed at deploy time by helm-secrets
 # (helm secrets upgrade ... -f secrets://<file>).
 #
-# Adding/removing a recipient requires re-wrapping the data key on every encrypted file:
+# Adding/removing a recipient requires updating the recipients and the data key of every encrypted file:
 #   make sops-rotate-keys
 # (checked by: .github/scripts/check_sops_files.py)
 

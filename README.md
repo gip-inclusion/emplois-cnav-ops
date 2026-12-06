@@ -68,8 +68,10 @@ configuré ainsi :
   privée ne vit que dans Scaleway Secret Manager (`argocd-sops-age-key`) et arrive sur le repo-server via
   l'ExternalSecret `helm-secrets-private-keys`
 
-Après tout ajout/retrait de recipient : `make sops-rotate-keys`. Le hook pre-commit `check-sops-files`, lancé aussi par
-la CI, vérifie sans déchiffrer que chaque fichier est bien chiffré, pour exactement les recipients de `.sops.yaml`
+Après tout ajout/retrait de recipient : `make sops-rotate-keys`. La cible génère aussi une nouvelle data key
+(`sops rotate`) : sans cela, un recipient retiré qui l'a déjà déchiffrée lirait encore les valeurs écrites ensuite,
+l'historique Git étant public. Le hook pre-commit `check-sops-files`, lancé aussi par la CI, vérifie sans déchiffrer
+que chaque fichier est bien chiffré, pour exactement les recipients de `.sops.yaml`
 (`.github/scripts/check_sops_files.py`).
 
 #### Recréer ou faire tourner la clé AGE du cluster
@@ -91,6 +93,9 @@ Une fois mergée, forcer la mise à jour du Secret (`refreshInterval` d'une heur
 `kubectl -n argocd annotate externalsecret helm-secrets-private-keys force-sync=$(date +%s) --overwrite`.
 
 Désactiver ensuite l'ancienne version : `scw secret version disable secret-id="$secret_id" revision=<n>`
+
+Après une fuite, la rotation ne protège que les valeurs écrites ensuite : celles chiffrées jusque-là restent lisibles
+dans l'historique Git avec l'ancienne clé. Les changer à la source quand c'est possible.
 
 Vérifier que la clé privée du secret correspond au recipient `&argocd` de `.sops.yaml` :
 
