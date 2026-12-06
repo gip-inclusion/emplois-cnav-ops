@@ -3,11 +3,17 @@
 # Environment name (integration, pentest or production)
 environment: ""
 
+scaleway:
+  region: fr-par
+  projectId: "183e4da2-b8da-480b-91ab-72a46e998a25"
+
 # External Secrets configuration
 externalSecrets:
   enabled: true
   refreshInterval: "1h"
   secretStoreName: scaleway
+  # Secret of the namespace holding the Scaleway API key of the environment
+  credentialsSecretName: scaleway-credentials
   # Scaleway Secret Manager ID for cnav-vpn-config
   remoteSecretId: a79ba102-264a-40df-99b4-59447cfc514b
 
