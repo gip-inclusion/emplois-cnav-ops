@@ -51,10 +51,15 @@ via **External Secrets Operator**.
 - `api-relay-django-<env>` : env vars Django sensibles (`SECRET_KEY`, `SECRET_KEY_FALLBACKS`).
 - `cockpit-kubernetes-logs-token` : token de push des logs vers Scaleway Cockpit (cf. section k8s-monitoring).
 
-Le `ClusterSecretStore` n'accepte que les ExternalSecrets des namespaces `argocd`, `authentik`, `k8s-monitoring` et
-`interops-*` (`secretStore.conditions` dans `charts/external-secrets/values.yaml`). Un autre namespace qui a besoin
-d'un secret doit y être ajouté. Cela ne sépare pas les environnements entre eux : les credentials du store lisent
-tout le projet Scaleway.
+Les secrets sont cloisonnés : chaque store a sa propre API key Scaleway, limitée par IAM à un dossier de Secret Manager
+(cf. Bootstrap).
+
+- Le `ClusterSecretStore` `scaleway` lit le dossier `/infrastructure` et n'accepte que les ExternalSecrets des
+  namespaces `argocd`, `authentik` et `k8s-monitoring` (`secretStore.conditions` dans
+  `charts/external-secrets/values.yaml`). Un autre namespace d'infrastructure qui a besoin d'un secret doit y être
+  ajouté.
+- Chaque namespace `interops-<env>` a son propre `SecretStore` `scaleway` (chart `interops-infra`), qui lit le
+  dossier `/<env>` et `cnav-vpn-config`. Un environnement ne peut donc pas lire les secrets d'un autre.
 
 Tous ces secrets sont générés/gérés dans le repo [infrastructure](https://github.com/gip-inclusion/infrastructure).
 
@@ -120,7 +125,7 @@ faute de pouvoir être résolus au déploiement (ArgoCD rend les charts sans acc
 | Identifiant | Utilisé par | Source (repo `infrastructure`) |
 |---|---|---|
 | LB `fr-par-1/06893cb9-d7bc-4b9b-b477-b037d2ae45b0` | `traefik` (annotation `scw-loadbalancer-id`) | `emplois-cnav/network` → `scaleway_lb.traefik_lb` |
-| Projet `183e4da2-b8da-480b-91ab-72a46e998a25` | `external-secrets` (ClusterSecretStore) | projet `emplois-cnav` |
+| Projet `183e4da2-b8da-480b-91ab-72a46e998a25` | `external-secrets` (ClusterSecretStore) + `interops-infra` (SecretStore) | projet `emplois-cnav` |
 | Secret `a79ba102-264a-40df-99b4-59447cfc514b` (cnav-vpn-config) | `interops-infra` (ExternalSecret VPN) | `emplois-cnav/secret-manager` |
 | Secret `1433c432-475f-48c9-b38a-7da12faaf89d` (authentik) | `authentik` (ExternalSecret) | `emplois-cnav/secret-manager` |
 | Secret `e472ceb5-badd-45fe-8de3-ec152200734a` (cockpit-kubernetes-logs-token) | `k8s-monitoring` (ExternalSecret) | `emplois-cnav/secret-manager` |
@@ -167,42 +172,54 @@ export KUBECONFIG=~/.kube/emplois-cnav.yaml
 Si vous avez un vault, préférez l'utilisation de sa CLI et/ou ses intégrations pour récupérer les valeurs sensibles
 et ne pas les stocker en clair sur le disque.
 
-### 2. Créer l'API key Scaleway pour le cluster
+### 2. Créer les API keys Scaleway pour le cluster
 
-Une seule API key est utilisée pour :
-- **External Secrets Operator** : lecture des secrets depuis Scaleway Secret Manager
-- **Container Registry** : pull des images depuis le registry Scaleway
+Chaque usage a sa propre application IAM, donc sa propre API key :
 
-L'application IAM et la policy sont créées via Terraform, mais **l'API key elle-même est créée à la main**,
-volontairement. Deux raisons :
+| Application IAM | Utilisée par | Accès |
+|---|---|---|
+| `emplois-cnav-kubernetes-secrets-infrastructure` | External Secrets Operator pour les namespaces `argocd`, `authentik` et `k8s-monitoring` | Secret Manager, dossier `/infrastructure` |
+| `emplois-cnav-kubernetes-secrets-<env>` (une par environnement) | External Secrets Operator pour le namespace `interops-<env>` | Secret Manager, dossier `/<env>` et `cnav-vpn-config` |
+| `emplois-cnav-kubernetes-registry` | pull des images dans les namespaces applicatifs | Container Registry en lecture |
+
+Un environnement ne peut donc pas lire les secrets d'un autre, et la clé du pull des images ne donne aucun accès à
+Secret Manager.
+
+Les applications IAM et leurs policies sont créées via Terraform, mais **les API keys elles-mêmes sont créées à la
+main**, volontairement. Deux raisons :
 
 1. **Pas de secret dans le state.** Le repo `infrastructure` s'interdit tout secret en clair dans le state Terraform.
    Or la ressource `scaleway_iam_api_key` y persiste sa `secret_key` et la variante *ephemeral* ne convient pas
    non plus puisqu'elle régénère une clé à chaque `apply`.
-2. **C'est le credential *racine* du pipeline de secrets.** C'est cette clé qui permet à ESO de lire tous les autres
-   secrets. Elle ne peut donc pas être livrée *via* ESO / Secret Manager (dépendance circulaire), et doit arriver en
-   Secret Kubernetes brut, avant même qu'ESO tourne.
+2. **Ce sont les credentials *racine* du pipeline de secrets.** Ce sont ces clés qui permettent à ESO de lire tous
+   les autres secrets. Elles ne peuvent donc pas être livrées *via* ESO / Secret Manager (dépendance circulaire), et
+   doivent arriver en Secret Kubernetes brut, avant même qu'ESO tourne.
 
-#### a) Créer l'API key via la console Scaleway
+#### a) Créer les API keys via la console Scaleway
 
 1. Aller sur [console.scaleway.com](https://console.scaleway.com) > IAM > Applications
-2. Trouver l'application `emplois-cnav-kubernetes`
-3. Créer une nouvelle API key pour cette application
-4. Sauver temporairement l'Access Key et la Secret Key
+2. Pour chacune des applications ci-dessus, créer une nouvelle API key
+3. Sauver temporairement leur Access Key et leur Secret Key
 
 #### b) Créer les secrets Kubernetes
 
 ```bash
-# Secret pour External Secrets Operator
+# Secret pour External Secrets Operator : API key de emplois-cnav-kubernetes-secrets-infrastructure
 kubectl create namespace external-secrets
 kubectl create secret generic scaleway-credentials \
   --namespace external-secrets \
   --from-literal=access-key=<SCW_ACCESS_KEY> \
   --from-literal=secret-key=<SCW_SECRET_KEY>
 
-# Secret pour le Container Registry (dans chaque namespace applicatif ; interops-production après la VABF)
+# Dans chaque namespace applicatif (interops-production après la VABF)
 for ns in interops-integration interops-pentest; do
   kubectl create namespace $ns --dry-run=client -o yaml | kubectl apply -f -
+  # Secret pour External Secrets Operator : API key de emplois-cnav-kubernetes-secrets-<env>, propre à ce namespace
+  kubectl create secret generic scaleway-credentials \
+    --namespace=$ns \
+    --from-literal=access-key=<SCW_ACCESS_KEY> \
+    --from-literal=secret-key=<SCW_SECRET_KEY>
+  # Secret pour le Container Registry : API key de emplois-cnav-kubernetes-registry
   kubectl create secret docker-registry scaleway-registry \
     --namespace=$ns \
     --docker-server=rg.fr-par.scw.cloud \
@@ -416,7 +433,7 @@ rattrape supposément le même tag une fois le déploiement validé en intégrat
 
 ### interops-infra
 
-Crée le namespace, les PVCs, les ExternalSecrets et les NetworkPolicies pour un environnement.
+Crée le namespace, les PVCs, le SecretStore, les ExternalSecrets et les NetworkPolicies pour un environnement.
 
 ```bash
 # Integration
