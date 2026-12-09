@@ -33,6 +33,8 @@ data:
             # `info` is the upstream OIDC userinfo/id_token claims dict.
             # This is the dedicated authentik at connect.inclusion.gouv.fr (application/o/cnav).
             # It exposes real given_name + family_name via the `profile` scope.
+            # Its `entitlements` scope lists the user's application entitlements on `cnav`: `administrator`
+            # for the members of the PDI group "Emplois-CNAV Admins".
             email = info.get("email")
             given_name = (info.get("given_name") or "").strip()
             family_name = (info.get("family_name") or "").strip()
@@ -56,6 +58,10 @@ data:
                 "attributes": {
                     "given_name": given_name,
                     "family_name": family_name,
+                    # Read by the restrict-emplois-cnav-admins policy
+                    # Always a list: user_write overwrites this key at each login, so an entitlement removed
+                    # on the PDI is removed here too (without the key, the previous value would stay)
+                    "pdi_sso_entitlements": info.get("entitlements") or [],
                     "additionalHeaders": {
                         "X-authentik-given-name": given_name,
                         "X-authentik-family-name": family_name,
@@ -146,8 +152,8 @@ data:
           # an email change updates the existing user instead of creating a duplicate. New identities enrol
           user_matching_mode: identifier
           group_matching_mode: identifier
-          # OpenID is implicit (request email + profile claims)
-          additional_scopes: "email profile"
+          # OpenID is implicit (request email + profile + entitlements claims)
+          additional_scopes: "email profile entitlements"
           enabled: true
           # Derive username/email/name from PDI SSO claims so enrollment is automatic (no prompt)
           user_property_mappings:
@@ -179,7 +185,7 @@ data:
         attrs:
           name: InterOPS Admin (intégration)
           provider: !KeyOf forward-auth-provider
-          # "all" so every bound policy must pass (the domain restriction below handles the access control)
+          # "all" so every bound policy must pass (the access policy below handles the access control)
           policy_engine_mode: all
           meta_launch_url: https://admin.integration.interops-a.inclusion.gouv.fr
           open_in_new_tab: true
@@ -197,48 +203,49 @@ data:
           meta_launch_url: https://admin.production.interops-a.inclusion.gouv.fr
           open_in_new_tab: true
 
-      # Domain-wide access policy: only @inclusion.gouv.fr accounts are authorized
+      # Domain-wide access policy: only the Emplois-CNAV Admins are authorized
+      # The PDI SSO gives the `administrator` application entitlement to the members of its group
+      # "Emplois-CNAV Admins", and pdi-sso-user-mapping copies it into the user attributes at each login
       # Bound below to the app that carries the forward_domain provider, so it gates every request to the
       # whole interops-a.inclusion.gouv.fr domain (backoffice, admin, dashboards)
       - model: authentik_policies_expression.expressionpolicy
-        id: policy-inclusion-domain
+        id: policy-emplois-cnav-admins
         state: present
         identifiers:
-          name: restrict-inclusion-gouv-fr
+          name: restrict-emplois-cnav-admins
         attrs:
-          name: restrict-inclusion-gouv-fr
+          name: restrict-emplois-cnav-admins
           execution_logging: false
           expression: |
             # Let Authentik superusers (e.g. akadmin) go through
             if request.user.is_superuser:
                 return True
-            email = (request.user.email or "").lower()
-            if email.endswith("@inclusion.gouv.fr"):
+            if "administrator" in request.user.attributes.get("pdi_sso_entitlements", []):
                 return True
-            ak_message("Accès réservé aux comptes @inclusion.gouv.fr.")
+            ak_message("Accès réservé au groupe Emplois-CNAV Admins.")
             return False
 
-      # Bind the domain policy to the GATE application (order 0 = evaluated first)
+      # Bind the access policy to the GATE application (order 0 = evaluated first)
       - model: authentik_policies.policybinding
-        id: binding-inclusion-domain
+        id: binding-emplois-cnav-admins
         state: present
         identifiers:
           target: !KeyOf interops-admin-integration-app
-          policy: !KeyOf policy-inclusion-domain
+          policy: !KeyOf policy-emplois-cnav-admins
           order: 0
         attrs:
           enabled: true
           negate: false
           timeout: 30
 
-      # Same domain restriction on the production launch tile: manage tile visibility on the user dashboard
+      # Same restriction on the production launch tile: manage tile visibility on the user dashboard
       # (actual access is enforced by the domain access control above)
       - model: authentik_policies.policybinding
-        id: binding-inclusion-domain-production
+        id: binding-emplois-cnav-admins-production
         state: present
         identifiers:
           target: !KeyOf interops-admin-production-app
-          policy: !KeyOf policy-inclusion-domain
+          policy: !KeyOf policy-emplois-cnav-admins
           order: 0
         attrs:
           enabled: true
@@ -269,13 +276,13 @@ data:
           meta_launch_url: https://backoffice.relay.production.interops-a.inclusion.gouv.fr/admin/
           open_in_new_tab: true
 
-      # Same domain restriction: controls tile visibility on the user dashboard
+      # Same restriction: controls tile visibility on the user dashboard
       - model: authentik_policies.policybinding
-        id: binding-inclusion-domain-api-relay-integration
+        id: binding-emplois-cnav-admins-api-relay-integration
         state: present
         identifiers:
           target: !KeyOf api-relay-backoffice-integration-app
-          policy: !KeyOf policy-inclusion-domain
+          policy: !KeyOf policy-emplois-cnav-admins
           order: 0
         attrs:
           enabled: true
@@ -283,16 +290,23 @@ data:
           timeout: 30
 
       - model: authentik_policies.policybinding
-        id: binding-inclusion-domain-api-relay-production
+        id: binding-emplois-cnav-admins-api-relay-production
         state: present
         identifiers:
           target: !KeyOf api-relay-backoffice-production-app
-          policy: !KeyOf policy-inclusion-domain
+          policy: !KeyOf policy-emplois-cnav-admins
           order: 0
         attrs:
           enabled: true
           negate: false
           timeout: 30
+
+      # Former access policy (any @inclusion.gouv.fr account), replaced by restrict-emplois-cnav-admins
+      # FIXME(leo): remove this entry once the blueprint has been applied on the cluster
+      - model: authentik_policies_expression.expressionpolicy
+        state: absent
+        identifiers:
+          name: restrict-inclusion-gouv-fr
 
       # Configure Embedded Outpost to use the forward auth provider
       # Note: use "providers" not "applications" (the UI abstracts this)
