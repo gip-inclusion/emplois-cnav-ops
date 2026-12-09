@@ -301,13 +301,6 @@ data:
           negate: false
           timeout: 30
 
-      # Former access policy (any @inclusion.gouv.fr account), replaced by restrict-emplois-cnav-admins
-      # FIXME(leo): remove this entry once the blueprint has been applied on the cluster
-      - model: authentik_policies_expression.expressionpolicy
-        state: absent
-        identifiers:
-          name: restrict-inclusion-gouv-fr
-
       # Configure Embedded Outpost to use the forward auth provider
       # Note: use "providers" not "applications" (the UI abstracts this)
       - model: authentik_outposts.outpost
